@@ -65,8 +65,25 @@ if [ "${#PROMPT}" -gt 900 ]; then
 fi
 
 echo "→ downloading audio…"
-yt-dlp --no-warnings -f bestaudio -x --audio-format wav \
-  --postprocessor-args "-ar 16000 -ac 1" -o "$TMP/audio.%(ext)s" "$URL" >/dev/null
+# YouTube 403 對策 (2026-08-16):yt-dlp 預設挑到 android_vr client,其 googlevideo
+# URL 有約半數機率在「第一個」請求就被回 403 Forbidden(同一支影片實測 6 次 3 敗,
+# 且 metadata 一律正常 → 不是刪片/會員限定,也不是版本過舊)。改用 web_embedded /
+# tv_embedded client 取 URL:同片 6/6 成功,10 支樣本(7 支原本會 403 + 3 支對照組)
+# 全數成功。第 3 次退回 yt-dlp 預設 client,以防 embedded client 對某些影片不可用。
+YT_PLAYER_CLIENTS="${YT_PLAYER_CLIENTS:-web_embedded,tv_embedded}"
+DL_OK=0
+for attempt in 1 2 3; do
+  rm -f "$TMP"/audio.*
+  if [ "$attempt" -lt 3 ]; then CLIENTS="$YT_PLAYER_CLIENTS"; else CLIENTS="default"; fi
+  if yt-dlp --no-warnings --extractor-args "youtube:player_client=$CLIENTS" \
+       -f bestaudio -x --audio-format wav \
+       --postprocessor-args "-ar 16000 -ac 1" -o "$TMP/audio.%(ext)s" "$URL" >/dev/null; then
+    DL_OK=1; break
+  fi
+  echo "  ⚠ audio download attempt $attempt/3 failed (client=$CLIENTS) — retrying in 5s" >&2
+  sleep 5
+done
+[ "$DL_OK" = 1 ] || { echo "audio download failed after 3 attempts" >&2; exit 1; }
 
 echo "→ transcribing ($(basename "$WHISPER_MODEL" .bin))…"
 "$WHISPER_BIN" -m "$WHISPER_MODEL" -f "$TMP/audio.wav" -l auto \
