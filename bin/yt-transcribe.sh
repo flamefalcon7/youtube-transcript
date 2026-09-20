@@ -86,7 +86,7 @@ OUT="$OUTDIR/${ISO}-${SLUG:-$VID}.txt"
 
 # --- Profile resolution: default → channel (may declare DOMAIN) → domain ---
 BASE_PROMPT="Transcript of a spoken-word video."
-DOMAIN=""; DOMAIN_TERMS=""; CHANNEL_TERMS=""
+DOMAIN=""; DOMAIN_TERMS=""; CHANNEL_TERMS=""; CARRY_INITIAL_PROMPT=""
 # shellcheck source=/dev/null
 [ -f "$SKILL_DIR/profiles/default.conf" ] && . "$SKILL_DIR/profiles/default.conf"
 CHAN_CONF="$SKILL_DIR/profiles/channels/$CHANNEL_ID.conf"
@@ -108,6 +108,15 @@ TERMS="$(echo "$DOMAIN_TERMS $CHANNEL_TERMS" | xargs || true)"
 if [ "${#PROMPT}" -gt 900 ]; then
   echo "⚠ prompt is ${#PROMPT} chars (Whisper initial_prompt caps at ~224 tokens) — trim profile terms or the tail gets silently truncated" >&2
 fi
+
+# Opt-in per profile: re-prepend the initial prompt to every decoding window. Whisper feeds
+# --prompt to the first window only and then uses the previous text as context, so a prompt
+# that steers script or vocabulary decays over a long recording. Measured on a 51-minute
+# Mandarin podcast: without it the transcript drifted from Traditional to Simplified about
+# halfway through (1110 Simplified chars); with it, 0 — same runtime. It changes decoding, so
+# channels that do not need it must stay untouched: unset => the flag is never passed.
+WHISPER_OPTS=()
+[ -n "$CARRY_INITIAL_PROMPT" ] && WHISPER_OPTS+=(--carry-initial-prompt)
 
 echo "→ downloading audio…"
 # YouTube 403 對策 (2026-08-16):yt-dlp 預設挑到 android_vr client,其 googlevideo
@@ -131,7 +140,9 @@ done
 [ "$DL_OK" = 1 ] || { echo "audio download failed after 3 attempts" >&2; exit 1; }
 
 echo "→ transcribing ($(basename "$WHISPER_MODEL" .bin))…"
+# ${arr[@]+…} guard: with set -u, bash 3.2 (macOS system bash) errors on an empty array.
 "$WHISPER_BIN" -m "$WHISPER_MODEL" -f "$TMP/audio.wav" -l auto \
+  ${WHISPER_OPTS[@]+"${WHISPER_OPTS[@]}"} \
   --prompt "$PROMPT" -otxt -osrt -of "$TMP/tx" >/dev/null 2>&1
 
 # --- Post-process: layered glossaries (global → domain → channel; narrow last, may override) ---
@@ -167,6 +178,7 @@ GLOSSARY_VER="$(git -C "$SKILL_DIR" rev-parse --short HEAD 2>/dev/null || echo u
   if [ -n "$OVERRIDDEN" ]; then echo "metadata_source: caller-supplied ($OVERRIDDEN)"; fi
   echo "transcript_source: whisper $(basename "$WHISPER_MODEL" .bin) (AI transcription — original audio is authoritative)"
   echo "profile: default$( [ -n "$DOMAIN" ] && echo "+$DOMAIN")+channel"
+  if [ -n "$CARRY_INITIAL_PROMPT" ]; then echo "whisper_opts: --carry-initial-prompt"; fi
   echo "glossary_version: ${GLOSSARY_VER} (${NCORR} lines corrected)"
   echo "---"
   echo

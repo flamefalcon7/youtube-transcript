@@ -43,6 +43,7 @@ exit 0
 EOF
   cat > "$dir/whisper-cli" <<'EOF'
 #!/usr/bin/env bash
+printf '%s\n' "$*" > "$WHISPER_ARGV_LOG"
 of=""; prev=""
 for a in "$@"; do [ "$prev" = "-of" ] && of="$a"; prev="$a"; done
 printf '%s\n' "$STUB_TEXT" > "$of.txt"
@@ -60,8 +61,9 @@ run_case() {
   : > "$work/model.bin"   # the script checks the model exists before doing anything
   local out rc
   out="$(cd "$work" && env PATH="$work/bin:$PATH" STUB_META="$meta" STUB_TEXT="$STUB_TEXT" \
-          WHISPER_MODEL="$work/model.bin" "$@" \
+          WHISPER_MODEL="$work/model.bin" WHISPER_ARGV_LOG="$work/argv" "$@" \
           bash "$SCRIPT" "$url" "$work/out" 2>&1)"; rc=$?
+  LAST_ARGV="$(cat "$work/argv" 2>/dev/null)"
   LAST_RC=$rc; LAST_OUT="$out"; LAST_WORK="$work"
   LAST_TXT="$(ls "$work/out"/*.txt 2>/dev/null | head -1)"
 }
@@ -143,6 +145,31 @@ else
   echo "✗ key-validation — accepted '../../etc/evil' (exit $LAST_RC)"; FAIL=$((FAIL+1))
 fi
 rm -rf "$LAST_WORK"
+
+# --- CARRY_INITIAL_PROMPT reaches whisper only when a profile asks for it ---------
+# It changes decoding, so "off by default" has to be enforced, not assumed.
+KEY2="_script_test_carry"
+CONF="$SKILL_DIR/profiles/channels/$KEY2.conf"
+printf 'CHANNEL_TERMS=""\n' > "$CONF"
+run_case "carry-off" "v|$KEY2|C|20260101|T" "https://www.youtube.com/watch?v=v"
+OFF="$LAST_ARGV"; OFF_TXT="$LAST_TXT"; OFF_HDR=0
+[ -n "$OFF_TXT" ] && grep -q "^whisper_opts:" "$OFF_TXT" && OFF_HDR=1
+rm -rf "$LAST_WORK"
+printf 'CHANNEL_TERMS=""\nCARRY_INITIAL_PROMPT=1\n' > "$CONF"
+run_case "carry-on" "v|$KEY2|C|20260101|T" "https://www.youtube.com/watch?v=v"
+ON="$LAST_ARGV"; ON_HDR=0
+[ -n "$LAST_TXT" ] && grep -q "^whisper_opts: --carry-initial-prompt$" "$LAST_TXT" && ON_HDR=1
+rm -rf "$LAST_WORK"; rm -f "$CONF"
+if grep -q -- "--carry-initial-prompt" <<< "$OFF"; then
+  echo "✗ carry-flag — passed to whisper although no profile asked for it"; FAIL=$((FAIL+1))
+elif ! grep -q -- "--carry-initial-prompt" <<< "$ON"; then
+  echo "✗ carry-flag — profile set it but whisper never received it"; FAIL=$((FAIL+1))
+elif [ "$OFF_HDR" != 0 ] || [ "$ON_HDR" != 1 ]; then
+  echo "✗ carry-flag — header does not record it honestly (off=$OFF_HDR on=$ON_HDR)"; FAIL=$((FAIL+1))
+else
+  echo "✓ carry-flag — off by default, on when the profile asks, recorded in the header"
+  PASS=$((PASS+1))
+fi
 
 echo "── $PASS passed, $FAIL failed, $SKIP skipped"
 [ "$FAIL" -eq 0 ]

@@ -57,6 +57,12 @@ profiles/                 # vocabulary memory (feeds Whisper initial_prompt, ~22
   default.conf            # BASE_PROMPT
   domains/<d>.conf        # DOMAIN_TERMS
   channels/<id>.conf      # CHANNEL_TERMS + DOMAIN declaration; auto-stubbed for new channels
+                          #   also CARRY_INITIAL_PROMPT=1 — re-prepend the prompt to every
+                          #   window. Whisper feeds --prompt to the first one only and then
+                          #   uses previous text as context, so a prompt that steers script or
+                          #   vocabulary decays over a long recording (measured: a 51-min
+                          #   Mandarin podcast drifted Traditional→Simplified halfway through;
+                          #   with the flag, zero drift, same runtime). Off unless asked for.
 memory/
   corrections.log         # append-only event log (RECORD layer: write freely, errors are harmless)
   glossary/global.sed     # correction rules (BEHAVIOR layer: changes all future output — gated)
