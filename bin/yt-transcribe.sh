@@ -4,6 +4,9 @@
 # Usage: yt-transcribe.sh <youtube-url> [outdir]
 # Deps:  yt-dlp, ffmpeg, whisper-cli (brew install yt-dlp ffmpeg whisper-cpp)
 #        Whisper model (default ~/.whisper/ggml-large-v3-turbo.bin)
+# Non-YouTube audio (podcast RSS enclosure, any direct media URL) works too, but yt-dlp
+# cannot supply the metadata then — the caller must, via YT_CHANNEL_ID (required; it keys
+# the profile and glossary layers) and optionally YT_CHANNEL_NAME / YT_UPLOAD_DATE / YT_TITLE.
 set -euo pipefail
 
 URL="${1:?usage: yt-transcribe.sh <youtube-url> [outdir]}"
@@ -35,6 +38,48 @@ CHANNEL_ID="${REST%%|*}"; REST="${REST#*|}"
 CHANNEL="${REST%%|*}";    REST="${REST#*|}"
 UPDATE="${REST%%|*}"
 TITLE="${REST#*|}"
+
+# --- Caller-supplied metadata override ---------------------------------------------
+# yt-dlp only knows YouTube. Fed a direct audio URL it returns NA for channel_id/channel,
+# and its upload_date is the CDN object's mtime rather than the publication date (measured
+# 7 days off on a re-encoded podcast mp3) — so for those sources the caller is the only one
+# who knows. Every variable unset => byte-identical to the previous behaviour.
+CHANNEL_ID="${YT_CHANNEL_ID:-$CHANNEL_ID}"
+CHANNEL="${YT_CHANNEL_NAME:-$CHANNEL}"
+UPDATE="${YT_UPLOAD_DATE:-$UPDATE}"
+TITLE="${YT_TITLE:-$TITLE}"
+OVERRIDDEN=""
+for v in YT_CHANNEL_ID YT_CHANNEL_NAME YT_UPLOAD_DATE YT_TITLE; do
+  [ -n "${!v:-}" ] && OVERRIDDEN="$OVERRIDDEN${OVERRIDDEN:+, }$v"
+done
+
+# The channel key names files under profiles/ and memory/glossary/. It must never be the
+# literal NA: that would file this source — and every future non-YouTube source — under one
+# shared "NA" scope, so one podcast's rules would rewrite another's transcript. The layered
+# glossary is only sound if the narrowest scope really is one source. Refuse instead.
+if [ -z "$CHANNEL_ID" ] || [ "$CHANNEL_ID" = "NA" ]; then
+  {
+    echo "no channel key: yt-dlp returned NA (not a YouTube URL?) and YT_CHANNEL_ID is unset."
+    echo "  Profile and glossary are keyed by channel; running without a key would pool every"
+    echo "  non-YouTube source into one shared \"NA\" scope. Name the source explicitly:"
+    echo "    YT_CHANNEL_ID=podcast-<name> YT_UPLOAD_DATE=YYYYMMDD \\"
+    echo "      $0 \"<audio-url>\" [outdir]"
+  } >&2
+  exit 1
+fi
+case "$CHANNEL_ID" in
+  *[!A-Za-z0-9._-]*|*..*)
+    echo "invalid channel key \"$CHANNEL_ID\" — it becomes a filename; allowed: A-Za-z0-9 . _ -" >&2
+    exit 1 ;;
+esac
+case "$UPDATE" in
+  [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+  *) echo "unusable upload date \"$UPDATE\" (want YYYYMMDD — set YT_UPLOAD_DATE; for podcasts" >&2
+     echo "  take the RSS <pubDate>, never yt-dlp's upload_date)" >&2
+     exit 1 ;;
+esac
+# -----------------------------------------------------------------------------------
+
 ISO="${UPDATE:0:4}-${UPDATE:4:2}-${UPDATE:6:2}"
 SLUG="$(echo "$TITLE" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-//;s/-$//' | cut -c1-50)"
 OUT="$OUTDIR/${ISO}-${SLUG:-$VID}.txt"
@@ -119,6 +164,7 @@ GLOSSARY_VER="$(git -C "$SKILL_DIR" rev-parse --short HEAD 2>/dev/null || echo u
   echo "channel_id: $CHANNEL_ID"
   echo "title: $TITLE"
   echo "upload_date: $ISO"
+  if [ -n "$OVERRIDDEN" ]; then echo "metadata_source: caller-supplied ($OVERRIDDEN)"; fi
   echo "transcript_source: whisper $(basename "$WHISPER_MODEL" .bin) (AI transcription — original audio is authoritative)"
   echo "profile: default$( [ -n "$DOMAIN" ] && echo "+$DOMAIN")+channel"
   echo "glossary_version: ${GLOSSARY_VER} (${NCORR} lines corrected)"

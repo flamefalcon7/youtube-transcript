@@ -11,3 +11,6 @@ tests/golden.local.tsv
 # Local overlays — promotions take effect immediately without touching tracked files
 # (clean git pull); upstreaming via PR is optional.
 memory/glossary/*.local.sed
+# Script-test fixtures are recorded from your local channel profiles — same reason
+# profiles/channels/ is ignored. Regenerate with tests/run_script_tests.sh --record.
+tests/fixtures/script/

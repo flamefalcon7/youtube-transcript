@@ -22,6 +22,29 @@ bin/yt-transcribe.sh "<youtube-url>" [outdir]
 # outdir defaults: ./sources/_inbox (if it exists) > cwd; or set YT_SYNC_OUTDIR
 ```
 
+**Non-YouTube audio** (podcast RSS enclosure, any direct media URL) works — yt-dlp accepts it —
+but it cannot supply the metadata, so the caller must:
+
+```bash
+YT_CHANNEL_ID=podcast-gooaye \
+YT_CHANNEL_NAME="Gooaye 股癌" \
+YT_UPLOAD_DATE=20260905 \
+YT_TITLE="EP694 …" \
+  bin/yt-transcribe.sh "<audio-url>" <outdir>
+```
+
+`YT_CHANNEL_ID` is **required** for these sources and the run is refused without it. It keys the
+profile and glossary layers, and yt-dlp returns `NA` for them — so running without it would file
+this source, and every future non-YouTube source, under one shared `NA` scope, making one
+podcast's rules rewrite another's transcript. Pick a key that cannot collide with a YouTube
+channel id (`UC…`); it becomes a filename, so `A-Za-z0-9 . _ -` only.
+
+The other three are optional and each falls back to yt-dlp's value. `YT_UPLOAD_DATE` matters for
+podcasts: yt-dlp reports the **CDN object's mtime**, not the publication date — measured 7 days
+off on a re-encoded mp3 — so pass the RSS `<pubDate>`. When any override is used the header
+records `metadata_source: caller-supplied (…)`, so a transcript never hides where its metadata
+came from.
+
 Outputs `<date>-<slug>.txt` (YAML header + corrected transcript) and a matching `.srt` (timestamps, for citing back to audio).
 Pipeline: yt-dlp download → profile resolution (default → channel → domain) → Whisper (terms in prompt) → layered glossary post-process → output.
 
@@ -43,6 +66,9 @@ memory/
   glossary/channels/<id>.sed       # channel scope is local-only by nature
 tests/golden.tsv          # promotion = test: every rule ships with its evidence sentence
 tests/golden.local.tsv    # same, for local-overlay and channel rules (gitignored)
+tests/run_script_tests.sh # script-level regression: stubs yt-dlp/ffmpeg/whisper, diffs whole
+tests/fixtures/script/    #   outputs against recorded fixtures. Run it before AND after
+                          #   touching bin/; `--record` re-bases from a known-good script.
 ```
 
 Channel profiles, channel glossaries, corrections.log, and all `.local.sed` overlays are **gitignored** — they stay on your machine, and `git pull` never conflicts. Public domain glossaries are a shared seed; **nothing about your setup depends on upstream accepting anything**.
