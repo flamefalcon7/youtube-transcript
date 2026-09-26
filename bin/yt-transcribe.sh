@@ -145,6 +145,15 @@ echo "→ transcribing ($(basename "$WHISPER_MODEL" .bin))…"
   ${WHISPER_OPTS[@]+"${WHISPER_OPTS[@]}"} \
   --prompt "$PROMPT" -otxt -osrt -of "$TMP/tx" >/dev/null 2>&1
 
+# whisper.cpp occasionally splits a multibyte char across tokens and emits invalid UTF-8;
+# macOS sed then dies with "illegal byte sequence" and set -e fails the whole episode.
+# Drop only the broken bytes (they were garbage anyway); keep sed in the UTF-8 locale so
+# the CJK glossary rules still match as characters.
+for f in tx.txt tx.srt; do
+  iconv -f UTF-8 -t UTF-8 -c "$TMP/$f" > "$TMP/$f.clean"
+  mv "$TMP/$f.clean" "$TMP/$f"
+done
+
 # --- Post-process: layered glossaries (global → domain → channel; narrow last, may override) ---
 # Each public scope has a gitignored .local.sed overlay: promotions land there first so the
 # clone stays clean against origin; contributing upstream via PR is optional.
