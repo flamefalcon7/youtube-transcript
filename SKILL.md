@@ -46,7 +46,26 @@ records `metadata_source: caller-supplied (…)`, so a transcript never hides wh
 came from.
 
 Outputs `<date>-<slug>.txt` (YAML header + corrected transcript) and a matching `.srt` (timestamps, for citing back to audio).
-Pipeline: yt-dlp download → profile resolution (default → channel → domain) → Whisper (terms in prompt) → layered glossary post-process → output.
+Pipeline: yt-dlp download → profile resolution (default → channel → domain) → Whisper (terms in prompt) → [`ZH_S2TW=1` channels: `bin/s2tw_lines.py`, Simplified lines → Taiwan Traditional glyphs] → layered glossary post-process → `bin/cleanup.py` (Whisper hallucination lines, CJK decoding loops) → output.
+
+## LLM proofread (after transcription, before notes)
+
+Whisper + glossary still leaves errors the rules cannot catch — measured on a 700-episode Mandarin
+corpus: ~6–7 per 1,000 chars after rules only, ~3.6 after three agent proofread passes. Every
+transcript that feeds notes gets one proofread pass:
+
+```bash
+# 1. one agent per transcript, instructions: proofread/INSTRUCTIONS.md  → <base>.proofread.tsv
+bin/proofread.py review <base>.txt   # med / scope=all rows → <base>.review.tsv (none → skip step 2)
+# 2. one review agent, instructions: proofread/REVIEW.md               → <base>.review_out.tsv
+bin/proofread.py apply <base>.txt    # edits .txt/.srt, writes <base>.fixes.tsv, logs to corrections.log
+```
+
+Agents only write TSVs; `proofread.py` is the only writer of the transcript, and it records every
+applied fix (`<base>.fixes.tsv`, a `proofread:` header line, `logged` rows in corrections.log so
+repeat errors reach the promotion threshold). Channel-specific do's and don'ts (host name,
+deliberate nicknames, script) live in `profiles/channels/<channel_id>.proofread.md` (gitignored).
+Use Opus-class agents: the hard residue is real words that are wrong in context.
 
 One-time install: `./install.sh` (or manually: `brew install yt-dlp ffmpeg whisper-cpp`, then download the model to `~/.whisper/ggml-large-v3-turbo.bin`).
 
@@ -75,6 +94,7 @@ tests/golden.local.tsv    # same, for local-overlay and channel rules (gitignore
 tests/run_script_tests.sh # script-level regression: stubs yt-dlp/ffmpeg/whisper, diffs whole
 tests/fixtures/script/    #   outputs against recorded fixtures. Run it before AND after
                           #   touching bin/; `--record` re-bases from a known-good script.
+tests/run_proofread_tests.sh # cleanup.py / s2tw_lines.py / proofread.py regression (no network)
 ```
 
 Channel profiles, channel glossaries, corrections.log, and all `.local.sed` overlays are **gitignored** — they stay on your machine, and `git pull` never conflicts. Public domain glossaries are a shared seed; **nothing about your setup depends on upstream accepting anything**.
@@ -96,7 +116,7 @@ Rule: **an LLM's single guess never writes to the behavior layer.** Promotion = 
 
 - Transcripts are AI-transcribed; notes must state "original audio is authoritative". Ambiguous tickers/names/prices get `[UNSOURCED]`, never a plausible guess.
 - Summaries must paraphrase and condense — no bulk copying (copyright).
-- Transcript file = Whisper output + mechanical fixes; notes = fully corrected canon. When in doubt, use the .srt timestamps to check the original audio.
+- Transcript file = Whisper output + mechanical fixes + recorded proofread fixes (`<base>.fixes.tsv`); notes = fully corrected canon. When in doubt, use the .srt timestamps to check the original audio.
 - Knowledge-base-specific rules (note formats, prediction ledgers, …) belong to each repo's own instructions, not here.
 
 ## Health check (monthly, or on request)

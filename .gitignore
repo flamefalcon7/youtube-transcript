@@ -2,6 +2,7 @@
 # The engine ships domain-neutral: your domains, channels, and corrections are yours.
 profiles/channels/*.conf
 !profiles/channels/_example.conf
+profiles/channels/*.proofread.md
 profiles/domains/*.conf
 !profiles/domains/_example.conf
 memory/glossary/channels/*.sed
@@ -14,3 +15,4 @@ memory/glossary/*.local.sed
 # Script-test fixtures are recorded from your local channel profiles — same reason
 # profiles/channels/ is ignored. Regenerate with tests/run_script_tests.sh --record.
 tests/fixtures/script/
+__pycache__/

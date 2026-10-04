@@ -86,7 +86,7 @@ OUT="$OUTDIR/${ISO}-${SLUG:-$VID}.txt"
 
 # --- Profile resolution: default → channel (may declare DOMAIN) → domain ---
 BASE_PROMPT="Transcript of a spoken-word video."
-DOMAIN=""; DOMAIN_TERMS=""; CHANNEL_TERMS=""; CARRY_INITIAL_PROMPT=""
+DOMAIN=""; DOMAIN_TERMS=""; CHANNEL_TERMS=""; CARRY_INITIAL_PROMPT=""; ZH_S2TW=""
 # shellcheck source=/dev/null
 [ -f "$SKILL_DIR/profiles/default.conf" ] && . "$SKILL_DIR/profiles/default.conf"
 CHAN_CONF="$SKILL_DIR/profiles/channels/$CHANNEL_ID.conf"
@@ -154,6 +154,21 @@ for f in tx.txt tx.srt; do
   mv "$TMP/$f.clean" "$TMP/$f"
 done
 
+# --- Opt-in per profile (ZH_S2TW=1): Simplified → Taiwan Traditional glyphs, line by line ---
+# Whisper's Chinese has no script preference; even with a Traditional prompt some episodes come
+# out partly Simplified. bin/s2tw_lines.py converts only lines that really contain Simplified
+# characters (whole-file opencc over-converts Traditional text: 台→臺, 只→隻) and swaps glyphs only,
+# never vocabulary. Runs before the glossary so the channel's (Traditional) rules can match.
+if [ -n "$ZH_S2TW" ]; then
+  if command -v opencc >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    for f in tx.txt tx.srt; do
+      python3 "$SKILL_DIR/bin/s2tw_lines.py" < "$TMP/$f" > "$TMP/$f.new" 2>/dev/null && mv "$TMP/$f.new" "$TMP/$f"
+    done
+  else
+    echo "⚠ ZH_S2TW is set but opencc/python3 is missing — script conversion skipped (brew install opencc)" >&2
+  fi
+fi
+
 # --- Post-process: layered glossaries (global → domain → channel; narrow last, may override) ---
 # Each public scope has a gitignored .local.sed overlay: promotions land there first so the
 # clone stays clean against origin; contributing upstream via PR is optional.
@@ -173,6 +188,15 @@ for g in "${GLOSSARIES[@]}"; do
   done
 done
 echo "→ glossary post-process: $NCORR lines corrected (scope: global$( [ -n "$DOMAIN" ] && echo "+$DOMAIN")+channel)"
+
+# --- Hallucination / loop cleanup (every channel; see bin/cleanup.py) ---
+if command -v python3 >/dev/null 2>&1; then
+  for ext in txt srt; do
+    python3 "$SKILL_DIR/bin/cleanup.py" "$ext" < "$TMP/tx.$ext" > "$TMP/tx.$ext.new" && mv "$TMP/tx.$ext.new" "$TMP/tx.$ext"
+  done
+else
+  echo "⚠ python3 missing — hallucination cleanup skipped" >&2
+fi
 
 GLOSSARY_VER="$(git -C "$SKILL_DIR" rev-parse --short HEAD 2>/dev/null || echo uncommitted)"
 
