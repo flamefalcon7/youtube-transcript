@@ -3,6 +3,8 @@
 profiles/channels/*.conf
 !profiles/channels/_example.conf
 profiles/channels/*.proofread.md
+profiles/channels/*.relisten.json
+!profiles/channels/_example.relisten.json
 profiles/domains/*.conf
 !profiles/domains/_example.conf
 memory/glossary/channels/*.sed

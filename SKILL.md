@@ -67,6 +67,12 @@ repeat errors reach the promotion threshold). Channel-specific do's and don'ts (
 deliberate nicknames, script) live in `profiles/channels/<channel_id>.proofread.md` (gitignored).
 Use Opus-class agents: the hard residue is real words that are wrong in context.
 
+When the text alone can't settle a number, name, or homophone, don't guess from context. Run
+`bin/relisten.py <preset> items.tsv` (preset = `profiles/channels/<preset>.relisten.json`, local): it cuts ±10 s of audio and re-transcribes it with
+large-v3 and turbo. Fix the text when the two models agree, or when large-v3 fits the context and facts.
+If both match the original, the speaker said it, so keep it. Anything else goes to a human to listen.
+`proofread.py apply` can't be rerun, so apply relisten fixes by a direct edit and log them to fixes.tsv and corrections.log.
+
 One-time install: `./install.sh` (or manually: `brew install yt-dlp ffmpeg whisper-cpp`, then download the model to `~/.whisper/ggml-large-v3-turbo.bin`).
 
 ## Memory architecture

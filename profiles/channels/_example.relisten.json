@@ -1,0 +1,5 @@
+{
+  "srt_globs": ["~/podcasts/corpus/*-ep{ep}.srt"],
+  "audio": "ep{ep}.wav",
+  "prompt": ""
+}
